@@ -1,16 +1,28 @@
 import pandas as pd
 import mysql.connector
-from mysql.connector import Error
+import urllib.parse
 
-# Configuración de conexión (ajusta si tu contraseña es diferente)
-DB_CONFIG = {
-    'host': 'localhost',
-    'user': 'root',
-    'password': '',  # En XAMPP por defecto es vacío
-    'database': 'walmart_db'
-}
+# Pega aquí el valor de MYSQL_PUBLIC_URL que copiaste de Railway
+MYSQL_PUBLIC_URL = "mysql://root:EykMOcHLUCkIolTpLzrUfzJfMUGSoTDe@trolley.proxy.rlwy.net:37711/railway"
 
-def create_table(cursor):
+def import_data():
+    X = pd.read_csv("data/X_train.csv")
+    y = pd.read_csv("data/y_train.csv").squeeze()
+    df = X.copy()
+    df['log_Weekly_Sales'] = y
+
+    parsed = urllib.parse.urlparse(MYSQL_PUBLIC_URL)
+    config = {
+        'host': parsed.hostname,
+        'user': parsed.username,
+        'password': parsed.password,
+        'database': parsed.path[1:],
+        'port': parsed.port or 3306
+    }
+
+    conn = mysql.connector.connect(**config)
+    cursor = conn.cursor()
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS sales_training (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -28,42 +40,19 @@ def create_table(cursor):
         )
     """)
 
-def import_data():
-    # Leer CSVs
-    X = pd.read_csv("data/X_train.csv")
-    y = pd.read_csv("data/y_train.csv").squeeze()
-    
-    # Unir en un solo DataFrame
-    df = X.copy()
-    df['log_Weekly_Sales'] = y
-    
-    try:
-        conn = mysql.connector.connect(**DB_CONFIG)
-        cursor = conn.cursor()
-        
-        # Crear tabla
-        create_table(cursor)
-        
-        # Insertar filas
-        insert_sql = """
-            INSERT INTO sales_training 
-            (Store_Avg_Sales, Store_Size_Tier_Enc, Week, Month, Year, Is_EndOfYear, 
-             Holiday_Flag, Temperature, CPI, Unemployment, log_Weekly_Sales)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """
-        
-        for _, row in df.iterrows():
-            cursor.execute(insert_sql, tuple(row))
-        
-        conn.commit()
-        print(f"✅ {len(df)} registros importados correctamente.")
-        
-    except Error as e:
-        print(f"❌ Error: {e}")
-    finally:
-        if conn.is_connected():
-            cursor.close()
-            conn.close()
+    insert_sql = """
+        INSERT INTO sales_training 
+        (Store_Avg_Sales, Store_Size_Tier_Enc, Week, Month, Year, Is_EndOfYear, 
+         Holiday_Flag, Temperature, CPI, Unemployment, log_Weekly_Sales)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """
+    for _, row in df.iterrows():
+        cursor.execute(insert_sql, tuple(row))
+
+    conn.commit()
+    print(f"✅ {len(df)} registros importados correctamente.")
+    cursor.close()
+    conn.close()
 
 if __name__ == "__main__":
     import_data()
