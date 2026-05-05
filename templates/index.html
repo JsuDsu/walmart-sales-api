@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Walmart Sales Predictor | ML API</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="container">
+    <div class="main-card">
+        <div class="header">
+            <h1>
+                <span>📊</span> Walmart Sales Predictor
+            </h1>
+            <p>Predicción de ventas semanales con Machine Learning | Modelo Random Forest (R² > 0.95)</p>
+        </div>
+        <div class="content">
+            <!-- Panel izquierdo: métricas y reentrenamiento -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>📈 Rendimiento del modelo</h2>
+                </div>
+                <div class="card-body">
+                    <div class="metrics-grid" id="metrics-container">
+                        <div class="metric-card">
+                            <div class="metric-label">Modelo</div>
+                            <div class="metric-value" id="model-name">---</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-label">R² (validación)</div>
+                            <div class="metric-value" id="r2-score">---</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-label">MAE</div>
+                            <div class="metric-value" id="mae">---</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-label">RMSE</div>
+                            <div class="metric-value" id="rmse">---</div>
+                        </div>
+                    </div>
+                    <div class="params-box">
+                        <strong>⚙️ Hiperparámetros:</strong> <span id="best-params">Cargando...</span>
+                    </div>
+                    <hr style="margin: 1rem 0;">
+                    <div>
+                        <label style="font-weight: 500;">🤖 Seleccionar modelo</label>
+                        <select id="model-select" class="form-group" style="width: 100%; margin-bottom: 0.5rem;">
+                            <option value="RandomForest">🌲 Random Forest (recomendado)</option>
+                            <option value="GradientBoosting">📈 Gradient Boosting</option>
+                            <option value="LinearRegression">📉 Regresión Lineal</option>
+                        </select>
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="grid-search-checkbox">
+                            <label for="grid-search-checkbox">🔍 Usar búsqueda de hiperparámetros (GridSearchCV) - puede tomar varios minutos</label>
+                        </div>
+                        <button id="retrain-btn">🔄 Reentrenar modelo</button>
+                        <div id="retrain-message" style="margin-top: 0.5rem; font-size: 0.8rem;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel derecho: formulario de predicción -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>🔮 Predecir ventas</h2>
+                </div>
+                <div class="card-body">
+                    <form id="prediction-form">
+                        <div class="form-group">
+                            <label>🏪 Ventas promedio históricas (USD)</label>
+                            <input type="number" id="Store_Avg_Sales" step="any" required placeholder="Ej: 1555264.40">
+                        </div>
+                        <div class="form-group">
+                            <label>📏 Tamaño de la tienda</label>
+                            <select id="Store_Size_Tier_Enc" required>
+                                <option value="0">Baja (0)</option>
+                                <option value="1">Media (1)</option>
+                                <option value="2">Alta (2)</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>📅 Semana (1-53)</label>
+                                <input type="number" id="Week" min="1" max="53" required>
+                            </div>
+                            <div class="form-group">
+                                <label>📆 Mes (1-12)</label>
+                                <input type="number" id="Month" min="1" max="12" required>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>🗓️ Año (2010-2012)</label>
+                                <input type="number" id="Year" min="2010" max="2012" required>
+                            </div>
+                            <div class="form-group">
+                                <label>🎄 Fin de año</label>
+                                <select id="Is_EndOfYear" required>
+                                    <option value="0">No (0)</option>
+                                    <option value="1">Sí (1) - Noviembre/Diciembre</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>🎉 Semana festiva</label>
+                            <select id="Holiday_Flag" required>
+                                <option value="0">No (0)</option>
+                                <option value="1">Sí (1)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>🌡️ Temperatura (°F)</label>
+                            <input type="number" id="Temperature" step="any" required>
+                        </div>
+                        <div class="form-group">
+                            <label>📈 CPI (Índice de Precios)</label>
+                            <input type="number" id="CPI" step="any" required>
+                        </div>
+                        <div class="form-group">
+                            <label>📉 Desempleo (%)</label>
+                            <input type="number" id="Unemployment" step="any" required>
+                        </div>
+                        <button type="submit" id="predict-btn">💵 Predecir ventas</button>
+                    </form>
+                    <div id="result-container" style="margin-top: 1.5rem;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    async function loadMetrics() {
+        try {
+            const res = await fetch('/metrics');
+            const metrics = await res.json();
+            document.getElementById('model-name').innerText = metrics.model || '---';
+            if (metrics.cv_r2_mean) {
+                document.getElementById('r2-score').innerHTML = `${(metrics.cv_r2_mean * 100).toFixed(1)}% <span class="metric-unit">±${(metrics.cv_r2_std * 100).toFixed(1)}%</span>`;
+                document.getElementById('mae').innerHTML = metrics.cv_mae_mean.toFixed(4);
+                document.getElementById('rmse').innerHTML = metrics.cv_rmse_mean.toFixed(4);
+            } else {
+                document.getElementById('r2-score').innerText = '---';
+                document.getElementById('mae').innerText = '---';
+                document.getElementById('rmse').innerText = '---';
+            }
+            const paramsSpan = document.getElementById('best-params');
+            if (metrics.best_params && Object.keys(metrics.best_params).length > 0) {
+                paramsSpan.innerText = JSON.stringify(metrics.best_params);
+            } else {
+                paramsSpan.innerText = 'Parámetros por defecto';
+            }
+        } catch (error) {
+            console.error('Error cargando métricas:', error);
+        }
+    }
+
+    loadMetrics();
+
+    document.getElementById('retrain-btn').addEventListener('click', async () => {
+        const modelName = document.getElementById('model-select').value;
+        const useGridSearch = document.getElementById('grid-search-checkbox').checked;
+        const msgDiv = document.getElementById('retrain-message');
+        msgDiv.innerHTML = '<div class="alert alert-info">⏳ Reentrenando modelo, por favor espera...</div>';
+        const btn = document.getElementById('retrain-btn');
+        btn.disabled = true;
+        try {
+            const res = await fetch(`/retrain?model_name=${modelName}&use_grid_search=${useGridSearch}`, { method: 'POST' });
+            const data = await res.json();
+            if (res.ok) {
+                msgDiv.innerHTML = '<div class="alert alert-success">✅ Modelo reentrenado correctamente. Métricas actualizadas.</div>';
+                loadMetrics();
+            } else {
+                msgDiv.innerHTML = `<div class="alert alert-error">❌ Error: ${data.detail}</div>`;
+            }
+        } catch (error) {
+            msgDiv.innerHTML = '<div class="alert alert-error">❌ Error de conexión con el servidor.</div>';
+        } finally {
+            btn.disabled = false;
+            setTimeout(() => { msgDiv.innerHTML = ''; }, 5000);
+        }
+    });
+
+    document.getElementById('prediction-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const datos = {
+            Store_Avg_Sales: parseFloat(document.getElementById('Store_Avg_Sales').value),
+            Store_Size_Tier_Enc: parseInt(document.getElementById('Store_Size_Tier_Enc').value),
+            Week: parseInt(document.getElementById('Week').value),
+            Month: parseInt(document.getElementById('Month').value),
+            Year: parseInt(document.getElementById('Year').value),
+            Is_EndOfYear: parseInt(document.getElementById('Is_EndOfYear').value),
+            Holiday_Flag: parseInt(document.getElementById('Holiday_Flag').value),
+            Temperature: parseFloat(document.getElementById('Temperature').value),
+            CPI: parseFloat(document.getElementById('CPI').value),
+            Unemployment: parseFloat(document.getElementById('Unemployment').value)
+        };
+        const resultDiv = document.getElementById('result-container');
+        resultDiv.innerHTML = '<div class="alert alert-info">⏳ Procesando predicción...</div>';
+        try {
+            const res = await fetch('/predict', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(datos)
+            });
+            const data = await res.json();
+            if (res.ok) {
+                const formatter = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' });
+                resultDiv.innerHTML = `
+                    <div class="result-card">
+                        <h3>📊 Resultado</h3>
+                        <div class="prediction-value">${formatter.format(data.Weekly_Sales)}</div>
+                        <div style="font-size:0.75rem; color:#475569; margin-top:0.5rem;">log(ventas): ${data.log_Weekly_Sales.toFixed(4)}</div>
+                    </div>
+                `;
+            } else {
+                resultDiv.innerHTML = `<div class="alert alert-error">❌ Error: ${data.detail}</div>`;
+            }
+        } catch (error) {
+            resultDiv.innerHTML = '<div class="alert alert-error">❌ Error de conexión. ¿El servidor está corriendo?</div>';
+        }
+    });
+</script>
+</body>
+</html>
